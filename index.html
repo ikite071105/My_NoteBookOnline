@@ -541,6 +541,176 @@
             transform: translate(-50%, 0);
         }
 
+        /* ---------- PDF 在线查看器 ---------- */
+        .pdf-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 30, 45, 0.72);
+            backdrop-filter: blur(5px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+            visibility: hidden;
+            opacity: 0;
+            transition: visibility 0.15s, opacity 0.15s;
+            padding: 16px;
+        }
+
+        .pdf-overlay.active {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        .pdf-viewer {
+            width: 100%;
+            max-width: 1000px;
+            height: 100%;
+            max-height: 92vh;
+            background: #fff;
+            border-radius: 20px;
+            box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            transform: scale(0.97);
+            transition: transform 0.15s;
+        }
+
+        .pdf-overlay.active .pdf-viewer {
+            transform: scale(1);
+        }
+
+        .pdf-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 14px;
+            border-bottom: 1px solid #dbe9f6;
+            background: #f8fbff;
+            flex-wrap: wrap;
+        }
+
+        .pdf-title {
+            flex: 1 1 120px;
+            min-width: 0;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #1a3e5c;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .pdf-tools {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .pdf-tool-btn {
+            border: 1px solid #cbdae8;
+            background: #fff;
+            color: #2d6a9f;
+            border-radius: 10px;
+            min-width: 34px;
+            height: 34px;
+            padding: 0 8px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            text-decoration: none;
+        }
+
+        .pdf-tool-btn:hover:not(:disabled) {
+            background: #eaf3fc;
+        }
+
+        .pdf-tool-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .pdf-page-info,
+        .pdf-zoom-info {
+            font-size: 0.8rem;
+            color: #496a86;
+            min-width: 46px;
+            text-align: center;
+            user-select: none;
+        }
+
+        .pdf-zoom-info {
+            cursor: pointer;
+        }
+
+        .pdf-download {
+            color: #fff;
+            background: linear-gradient(135deg, #4f8fca, #2d6a9f);
+            border-color: transparent;
+        }
+
+        .pdf-download:hover:not(:disabled) {
+            background: linear-gradient(135deg, #3e7db8, #245a8a);
+        }
+
+        .pdf-close {
+            color: #b22234;
+            border-color: #f0c9cf;
+        }
+
+        .pdf-close:hover:not(:disabled) {
+            background: #fdf0f1;
+        }
+
+        .pdf-stage {
+            flex: 1;
+            overflow: auto;
+            background: #eef3f8;
+            display: flex;
+            align-items: flex-start;
+            justify-content: flex-start;
+            padding: 14px;
+            -webkit-overflow-scrolling: touch;
+            position: relative;
+        }
+
+        .pdf-stage canvas {
+            max-width: none;
+            margin: 0 auto;
+            flex: 0 0 auto;
+            box-shadow: 0 8px 26px rgba(20, 60, 100, 0.22);
+            border-radius: 4px;
+            background: #fff;
+            display: block;
+        }
+
+        .pdf-message {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            color: #5b7b95;
+            font-size: 0.95rem;
+            text-align: center;
+            padding: 20px;
+            pointer-events: none;
+            background: #eef3f8;
+        }
+
+        .pdf-message i {
+            font-size: 2.4rem;
+            color: #a9c3da;
+        }
+
         @media (hover: none) {
             .folder-actions {
                 opacity: 1;
@@ -668,6 +838,36 @@
             .toast {
                 bottom: 20px;
             }
+
+            .pdf-overlay {
+                padding: 0;
+            }
+
+            .pdf-viewer {
+                max-width: none;
+                max-height: none;
+                height: 100%;
+                border-radius: 0;
+            }
+
+            .pdf-toolbar {
+                padding: 8px 10px;
+                gap: 6px;
+            }
+
+            .pdf-title {
+                flex-basis: 100%;
+            }
+
+            .pdf-tool-btn {
+                height: 36px;
+                min-width: 36px;
+                padding: 0 7px;
+            }
+
+            .pdf-stage {
+                padding: 8px;
+            }
         }
 
         ::-webkit-scrollbar {
@@ -765,8 +965,34 @@
         </div>
     </div>
 
+    <div class="pdf-overlay" id="pdfViewerOverlay">
+        <div class="pdf-viewer" role="dialog" aria-modal="true" aria-label="PDF 预览">
+            <div class="pdf-toolbar">
+                <div class="pdf-title" id="pdfTitle"></div>
+                <div class="pdf-tools">
+                    <button class="pdf-tool-btn" id="pdfPrevBtn" title="上一页" aria-label="上一页"><i class="fas fa-chevron-left"></i></button>
+                    <span class="pdf-page-info" id="pdfPageInfo">1 / 1</span>
+                    <button class="pdf-tool-btn" id="pdfNextBtn" title="下一页" aria-label="下一页"><i class="fas fa-chevron-right"></i></button>
+                    <button class="pdf-tool-btn" id="pdfZoomOutBtn" title="缩小" aria-label="缩小"><i class="fas fa-minus"></i></button>
+                    <span class="pdf-zoom-info" id="pdfZoomInfo" title="点击恢复适应宽度">适应宽度</span>
+                    <button class="pdf-tool-btn" id="pdfZoomInBtn" title="放大" aria-label="放大"><i class="fas fa-plus"></i></button>
+                    <a class="pdf-tool-btn pdf-download" id="pdfDownloadLink" download title="下载 PDF"><i class="fas fa-download"></i><span>下载</span></a>
+                    <button class="pdf-tool-btn pdf-close" id="pdfCloseBtn" title="关闭" aria-label="关闭"><i class="fas fa-times"></i></button>
+                </div>
+            </div>
+            <div class="pdf-stage" id="pdfStage">
+                <canvas id="pdfCanvas"></canvas>
+                <div class="pdf-message" id="pdfMessage">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <span id="pdfMessageText">正在加载 PDF…</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script>
         (function () {
             const ROOT_ID = 'root';
@@ -789,6 +1015,23 @@
             let legacyPending = [];
             let renameTarget = null;
             let toastTimer = null;
+
+            // PDF.js 查看器状态
+            const PDF_ZOOM_MIN = 0.5;
+            const PDF_ZOOM_MAX = 3;
+            const PDF_ZOOM_STEP = 0.25;
+            let pdfDoc = null;
+            let pdfFile = null;
+            let pdfPage = 1;
+            let pdfZoom = 1;
+            let pdfRenderTask = null;
+            let pdfRenderSeq = 0;
+            let pdfLoadSeq = 0;
+            let pdfResizeTimer = null;
+
+            if (window.pdfjsLib) {
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            }
 
             // ---------- 工具函数 ----------
             function generateId(prefix = 'id') {
@@ -1186,18 +1429,177 @@
             }
 
             // ---------- 打开 PDF ----------
-            function openPdf(fileId) {
-                const file = items.find(item => item.id === fileId && item.type === 'file');
-                if (!file) { showToast('文件不存在，请刷新页面'); return; }
+            function getPdfUrl(file) {
                 const rawPath = file.path || `${PDF_DIR}/${file.id}.pdf`;
-                const url = rawPath.split('/').map(encodeURIComponent).join('/');
+                return rawPath.split('/').map(encodeURIComponent).join('/');
+            }
+
+            function openPdfExternal(file) {
                 const link = document.createElement('a');
-                link.href = url;
+                link.href = getPdfUrl(file);
                 link.target = '_blank';
                 link.rel = 'noopener';
                 document.body.appendChild(link);
                 link.click();
                 link.remove();
+            }
+
+            function openPdf(fileId) {
+                const file = items.find(item => item.id === fileId && item.type === 'file');
+                if (!file) { showToast('文件不存在，请刷新页面'); return; }
+                if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
+                    // PDF.js 未加载成功时退回浏览器原生打开方式
+                    openPdfExternal(file);
+                    return;
+                }
+                openPdfViewer(file);
+            }
+
+            function setPdfMessage(text, iconClass) {
+                const msg = document.getElementById('pdfMessage');
+                msg.classList.remove('is-hidden');
+                msg.querySelector('i').className = iconClass || 'fas fa-spinner fa-spin';
+                document.getElementById('pdfMessageText').textContent = text;
+            }
+
+            function hidePdfMessage() {
+                document.getElementById('pdfMessage').classList.add('is-hidden');
+            }
+
+            function updatePdfToolbar() {
+                const total = pdfDoc ? pdfDoc.numPages : 0;
+                document.getElementById('pdfPageInfo').textContent = `${pdfPage} / ${total || 1}`;
+                document.getElementById('pdfPrevBtn').disabled = !pdfDoc || pdfPage <= 1;
+                document.getElementById('pdfNextBtn').disabled = !pdfDoc || pdfPage >= total;
+                document.getElementById('pdfZoomInfo').textContent = pdfZoom === 1 ? '适应宽度' : `${Math.round(pdfZoom * 100)}%`;
+            }
+
+            async function renderPdfPage() {
+                if (!pdfDoc) return;
+                const seq = ++pdfRenderSeq;
+                if (pdfRenderTask) {
+                    try { pdfRenderTask.cancel(); } catch (e) { /* ignore */ }
+                    pdfRenderTask = null;
+                }
+                try {
+                    const page = await pdfDoc.getPage(pdfPage);
+                    if (seq !== pdfRenderSeq) return;
+                    const baseViewport = page.getViewport({ scale: 1 });
+                    const stage = document.getElementById('pdfStage');
+                    const availableWidth = Math.max(stage.clientWidth - 28, 120);
+                    const fitScale = availableWidth / baseViewport.width;
+                    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                    const viewport = page.getViewport({ scale: fitScale * pdfZoom * dpr });
+                    const canvas = document.getElementById('pdfCanvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = Math.floor(viewport.width);
+                    canvas.height = Math.floor(viewport.height);
+                    canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
+                    canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+                    const task = page.render({ canvasContext: ctx, viewport });
+                    pdfRenderTask = task;
+                    await task.promise;
+                    if (seq !== pdfRenderSeq) return;
+                    pdfRenderTask = null;
+                    hidePdfMessage();
+                } catch (e) {
+                    if (e && e.name === 'RenderingCancelledException') return;
+                    if (seq !== pdfRenderSeq) return;
+                    console.warn('PDF 渲染失败', e);
+                    setPdfMessage('该 PDF 无法预览，请点击上方“下载”按钮保存后查看', 'fas fa-exclamation-triangle');
+                }
+                updatePdfToolbar();
+            }
+
+            function goPdfPage(delta) {
+                if (!pdfDoc) return;
+                const next = pdfPage + delta;
+                if (next < 1 || next > pdfDoc.numPages) return;
+                pdfPage = next;
+                updatePdfToolbar();
+                setPdfMessage('正在渲染…', 'fas fa-spinner fa-spin');
+                renderPdfPage();
+            }
+
+            function zoomPdf(delta) {
+                if (!pdfDoc) return;
+                const next = Math.min(PDF_ZOOM_MAX, Math.max(PDF_ZOOM_MIN, Math.round((pdfZoom + delta) * 100) / 100));
+                if (next === pdfZoom) return;
+                pdfZoom = next;
+                updatePdfToolbar();
+                renderPdfPage();
+            }
+
+            async function openPdfViewer(file) {
+                const overlay = document.getElementById('pdfViewerOverlay');
+                const url = getPdfUrl(file);
+                const loadSeq = ++pdfLoadSeq;
+
+                pdfRenderSeq++;
+                if (pdfRenderTask) {
+                    try { pdfRenderTask.cancel(); } catch (e) { /* ignore */ }
+                    pdfRenderTask = null;
+                }
+                if (pdfDoc) {
+                    try { pdfDoc.destroy(); } catch (e) { /* ignore */ }
+                    pdfDoc = null;
+                }
+
+                pdfFile = file;
+                pdfPage = 1;
+                pdfZoom = 1;
+
+                document.getElementById('pdfTitle').textContent = file.name || 'PDF';
+                document.getElementById('pdfTitle').title = file.name || 'PDF';
+                const downloadLink = document.getElementById('pdfDownloadLink');
+                downloadLink.href = url;
+                downloadLink.setAttribute('download', file.name || 'document.pdf');
+
+                const canvas = document.getElementById('pdfCanvas');
+                canvas.width = 0;
+                canvas.height = 0;
+                setPdfMessage('正在加载 PDF…', 'fas fa-spinner fa-spin');
+                updatePdfToolbar();
+                overlay.classList.add('active');
+                document.body.style.overflow = 'hidden';
+
+                try {
+                    const loadingTask = window.pdfjsLib.getDocument({ url });
+                    const doc = await loadingTask.promise;
+                    if (loadSeq !== pdfLoadSeq) {
+                        try { doc.destroy(); } catch (e) { /* ignore */ }
+                        return;
+                    }
+                    pdfDoc = doc;
+                    updatePdfToolbar();
+                    await renderPdfPage();
+                } catch (e) {
+                    if (loadSeq !== pdfLoadSeq) return;
+                    console.warn('PDF 加载失败', e);
+                    setPdfMessage('PDF 加载失败，请检查网络或点击上方“下载”按钮保存后查看', 'fas fa-exclamation-triangle');
+                    showToast('PDF 加载失败，可点击“下载”保存后查看', 4000);
+                }
+            }
+
+            function closePdfViewer() {
+                const overlay = document.getElementById('pdfViewerOverlay');
+                if (!overlay.classList.contains('active')) return;
+                overlay.classList.remove('active');
+                document.body.style.overflow = '';
+                pdfLoadSeq++;
+                pdfRenderSeq++;
+                if (pdfRenderTask) {
+                    try { pdfRenderTask.cancel(); } catch (e) { /* ignore */ }
+                    pdfRenderTask = null;
+                }
+                if (pdfDoc) {
+                    try { pdfDoc.destroy(); } catch (e) { /* ignore */ }
+                    pdfDoc = null;
+                }
+                pdfFile = null;
+                const canvas = document.getElementById('pdfCanvas');
+                canvas.width = 0;
+                canvas.height = 0;
             }
 
             // ---------- 文件夹与文件操作 ----------
@@ -1629,10 +2031,48 @@
                 document.getElementById('renameModalOverlay').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeRenameModal(); });
                 document.getElementById('settingsModalOverlay').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSettingsModal(); });
                 document.getElementById('tokenInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveToken(); });
+
+                // PDF 查看器事件
+                document.getElementById('pdfCloseBtn').addEventListener('click', closePdfViewer);
+                document.getElementById('pdfViewerOverlay').addEventListener('click', (e) => { if (e.target === e.currentTarget) closePdfViewer(); });
+                document.getElementById('pdfPrevBtn').addEventListener('click', () => goPdfPage(-1));
+                document.getElementById('pdfNextBtn').addEventListener('click', () => goPdfPage(1));
+                document.getElementById('pdfZoomOutBtn').addEventListener('click', () => zoomPdf(-PDF_ZOOM_STEP));
+                document.getElementById('pdfZoomInBtn').addEventListener('click', () => zoomPdf(PDF_ZOOM_STEP));
+                document.getElementById('pdfZoomInfo').addEventListener('click', () => {
+                    if (pdfDoc && pdfZoom !== 1) { pdfZoom = 1; updatePdfToolbar(); renderPdfPage(); }
+                });
+                let pdfTouchX = 0, pdfTouchY = 0;
+                const pdfStage = document.getElementById('pdfStage');
+                pdfStage.addEventListener('touchstart', (e) => {
+                    if (e.touches.length !== 1) return;
+                    pdfTouchX = e.touches[0].clientX;
+                    pdfTouchY = e.touches[0].clientY;
+                }, { passive: true });
+                pdfStage.addEventListener('touchend', (e) => {
+                    if (e.changedTouches.length !== 1) return;
+                    const dx = e.changedTouches[0].clientX - pdfTouchX;
+                    const dy = e.changedTouches[0].clientY - pdfTouchY;
+                    if (Math.abs(dx) > 70 && Math.abs(dy) < 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                        goPdfPage(dx < 0 ? 1 : -1);
+                    }
+                }, { passive: true });
+                window.addEventListener('resize', () => {
+                    if (!document.getElementById('pdfViewerOverlay').classList.contains('active') || !pdfDoc) return;
+                    clearTimeout(pdfResizeTimer);
+                    pdfResizeTimer = setTimeout(() => { renderPdfPage(); }, 150);
+                });
+
                 window.addEventListener('keydown', (e) => {
+                    const viewerActive = document.getElementById('pdfViewerOverlay').classList.contains('active');
                     if (e.key === 'Escape') {
+                        if (viewerActive) closePdfViewer();
                         if (document.getElementById('renameModalOverlay').classList.contains('active')) closeRenameModal();
                         if (document.getElementById('settingsModalOverlay').classList.contains('active')) closeSettingsModal();
+                    }
+                    if (viewerActive && pdfDoc) {
+                        if (e.key === 'ArrowLeft') goPdfPage(-1);
+                        if (e.key === 'ArrowRight') goPdfPage(1);
                     }
                 });
             }
