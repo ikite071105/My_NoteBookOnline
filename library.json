@@ -1,12 +1,21 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T16:01:29.080Z",
+  "updatedAt": "2026-12-28T16:01:59.575Z",
   "items": [
     {
       "id": "folder-my7gsruf-96bakh",
       "type": "folder",
       "name": "微嵌",
       "parentId": "root"
+    },
+    {
+      "id": "file-my7gsz72-dcw7cv",
+      "type": "file",
+      "name": "错题集.pdf",
+      "parentId": "folder-my7gsruf-96bakh",
+      "path": "pdfs/file-my7gsz72-dcw7cv.pdf",
+      "size": "25.70 MB",
+      "uploadDate": "2026-12-29"
     }
   ]
 }
