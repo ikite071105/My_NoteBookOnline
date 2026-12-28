@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -460,471 +461,428 @@
         }
     </style>
 </head>
+
 <body>
 
-<div class="app-container">
-    <div class="header">
-        <h1><i class="fas fa-book-open"></i> 复习笔记</h1>
-        <div class="actions">
-            <button class="btn" id="newFolderBtn"><i class="fas fa-folder-plus"></i> 新建文件夹</button>
-            <button class="btn btn-primary" id="uploadPdfBtn"><i class="fas fa-file-pdf"></i> 上传 PDF</button>
-        </div>
-    </div>
-
-    <div class="main-panel">
-        <div class="folder-sidebar">
-            <div class="sidebar-header">
-                <span><i class="fas fa-folder-tree"></i> 文件夹</span>
-                <button id="collapseAllBtn" title="回到根目录"><i class="fas fa-chevron-left"></i></button>
+    <div class="app-container">
+        <div class="header">
+            <h1><i class="fas fa-book-open"></i> 复习笔记</h1>
+            <div class="actions">
+                <button class="btn" id="newFolderBtn"><i class="fas fa-folder-plus"></i> 新建文件夹</button>
+                <button class="btn btn-primary" id="uploadPdfBtn"><i class="fas fa-file-pdf"></i> 上传 PDF</button>
             </div>
-            <div class="folder-tree" id="folderTreeContainer"></div>
         </div>
 
-        <div class="content-area">
-            <div class="content-header">
-                <div class="current-folder" id="currentFolderLabel">
-                    <i class="fas fa-folder-open"></i> 根目录
+        <div class="main-panel">
+            <div class="folder-sidebar">
+                <div class="sidebar-header">
+                    <span><i class="fas fa-folder-tree"></i> 文件夹</span>
+                    <button id="collapseAllBtn" title="回到根目录"><i class="fas fa-chevron-left"></i></button>
                 </div>
-                <div class="file-count" id="fileCountBadge"></div>
+                <div class="folder-tree" id="folderTreeContainer"></div>
             </div>
-            <div class="file-list" id="fileListContainer"></div>
+
+            <div class="content-area">
+                <div class="content-header">
+                    <div class="current-folder" id="currentFolderLabel">
+                        <i class="fas fa-folder-open"></i> 根目录
+                    </div>
+                    <div class="file-count" id="fileCountBadge"></div>
+                </div>
+                <div class="file-list" id="fileListContainer"></div>
+            </div>
         </div>
     </div>
-</div>
 
-<input type="file" id="fileInput" accept=".pdf,application/pdf" multiple>
+    <input type="file" id="fileInput" accept=".pdf,application/pdf" multiple>
 
-<div class="modal-overlay" id="renameModalOverlay">
-    <div class="modal">
-        <h3><i class="fas fa-pen"></i> 重命名</h3>
-        <input type="text" id="renameInput" placeholder="输入新名称" autocomplete="off">
-        <div class="modal-actions">
-            <button class="btn" id="cancelRenameBtn">取消</button>
-            <button class="btn btn-primary" id="confirmRenameBtn">保存</button>
+    <div class="modal-overlay" id="renameModalOverlay">
+        <div class="modal">
+            <h3><i class="fas fa-pen"></i> 重命名</h3>
+            <input type="text" id="renameInput" placeholder="输入新名称" autocomplete="off">
+            <div class="modal-actions">
+                <button class="btn" id="cancelRenameBtn">取消</button>
+                <button class="btn btn-primary" id="confirmRenameBtn">保存</button>
+            </div>
         </div>
     </div>
-</div>
 
-<script>
-    (function() {
-        const ROOT_ID = 'root';
+    <script>
+        (function () {
+            const ROOT_ID = 'root';
+            const STORAGE_KEY = 'review-notes-items';
+            const DB_NAME = 'review-notes-db';
+            const DB_VERSION = 1;
+            const STORE_NAME = 'pdfs';
 
-        // 空数据：完全由用户上传和创建
-        let items = [];
+            let items = [];
+            let currentFolderId = ROOT_ID;
+            let idCounter = Date.now();
+            const fileBlobUrls = {};
 
-        let currentFolderId = ROOT_ID;
-        let idCounter = Date.now();
+            // ---------- 工具函数 ----------
+            function generateId(prefix = 'id') {
+                return `${prefix}-${idCounter++}-${Math.random().toString(36).substr(2, 6)}`;
+            }
+            function getFolderById(id) { return items.find(item => item.id === id && item.type === 'folder'); }
+            function getItemsByParent(parentId) { return items.filter(item => item.parentId === parentId); }
+            function getFolderDisplayName(folderId) {
+                if (folderId === ROOT_ID) return '根目录';
+                const folder = getFolderById(folderId);
+                return folder ? folder.name : '未知文件夹';
+            }
+            function escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
 
-        // 存储每个文件对应的 Blob URL，用于打开预览
-        // 结构: { fileId: blobUrl }
-        const fileBlobUrls = {};
+            // ---------- localStorage 元数据 ----------
+            function saveItems() {
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); }
+                catch (e) { console.error('保存元数据失败', e); }
+            }
+            function loadItems() {
+                try {
+                    const raw = localStorage.getItem(STORAGE_KEY);
+                    return raw ? JSON.parse(raw) : [];
+                } catch (e) { console.error('读取元数据失败', e); return []; }
+            }
 
-        function generateId(prefix = 'id') {
-            return `${prefix}-${idCounter++}-${Math.random().toString(36).substr(2, 6)}`;
-        }
+            // ---------- IndexedDB 文件内容 ----------
+            function openDB() {
+                return new Promise((resolve, reject) => {
+                    const req = indexedDB.open(DB_NAME, DB_VERSION);
+                    req.onupgradeneeded = () => {
+                        const db = req.result;
+                        if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+                    };
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+            }
+            async function savePdfToDB(fileId, file) {
+                const db = await openDB();
+                return new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    tx.objectStore(STORE_NAME).put(file, fileId);
+                    tx.oncomplete = () => { db.close(); resolve(); };
+                    tx.onerror = () => { db.close(); reject(tx.error); };
+                });
+            }
+            async function getPdfFromDB(fileId) {
+                const db = await openDB();
+                return new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const req = tx.objectStore(STORE_NAME).get(fileId);
+                    req.onsuccess = () => { db.close(); resolve(req.result); };
+                    req.onerror = () => { db.close(); reject(req.error); };
+                });
+            }
+            async function deletePdfFromDB(fileId) {
+                const db = await openDB();
+                return new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    tx.objectStore(STORE_NAME).delete(fileId);
+                    tx.oncomplete = () => { db.close(); resolve(); };
+                    tx.onerror = () => { db.close(); reject(tx.error); };
+                });
+            }
 
-        function getFolderById(id) {
-            return items.find(item => item.id === id && item.type === 'folder');
-        }
-
-        function getItemsByParent(parentId) {
-            return items.filter(item => item.parentId === parentId);
-        }
-
-        function getFolderDisplayName(folderId) {
-            if (folderId === ROOT_ID) return '根目录';
-            const folder = getFolderById(folderId);
-            return folder ? folder.name : '未知文件夹';
-        }
-
-        function escapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
-
-        // ---------- 渲染文件夹树 ----------
-        function renderFolderTree() {
-            const container = document.getElementById('folderTreeContainer');
-            container.innerHTML = '';
-
-            function buildTreeItems(parentId, level = 0) {
-                const children = getItemsByParent(parentId)
-                    .filter(item => item.type === 'folder')
-                    .sort((a, b) => a.name.localeCompare(b.name));
-
-                for (const folder of children) {
-                    const itemDiv = document.createElement('div');
-                    itemDiv.className = `tree-item ${currentFolderId === folder.id ? 'active' : ''}`;
-                    itemDiv.style.paddingLeft = `${8 + level * 20}px`;
-                    itemDiv.dataset.folderId = folder.id;
-                    itemDiv.dataset.folderName = folder.name;
-
-                    const icon = document.createElement('i');
-                    icon.className = 'fas fa-folder';
-                    itemDiv.appendChild(icon);
-
-                    const nameSpan = document.createElement('span');
-                    nameSpan.textContent = folder.name;
-                    itemDiv.appendChild(nameSpan);
-
-                    const actionsDiv = document.createElement('div');
-                    actionsDiv.className = 'folder-actions';
-
-                    const renameIcon = document.createElement('i');
-                    renameIcon.className = 'fas fa-edit';
-                    renameIcon.title = '重命名文件夹';
-                    renameIcon.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        openRenameModal(folder.id, folder.name, 'folder');
-                    });
-                    actionsDiv.appendChild(renameIcon);
-
-                    const deleteIcon = document.createElement('i');
-                    deleteIcon.className = 'fas fa-trash-alt';
-                    deleteIcon.title = '删除文件夹';
-                    deleteIcon.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        deleteFolder(folder.id);
-                    });
-                    actionsDiv.appendChild(deleteIcon);
-
-                    itemDiv.appendChild(actionsDiv);
-
-                    itemDiv.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        setCurrentFolder(folder.id);
-                    });
-
-                    container.appendChild(itemDiv);
-                    buildTreeItems(folder.id, level + 1);
+            async function restoreBlobUrls() {
+                const files = items.filter(item => item.type === 'file');
+                for (const f of files) {
+                    try {
+                        const blob = await getPdfFromDB(f.id);
+                        if (blob) fileBlobUrls[f.id] = URL.createObjectURL(blob);
+                    } catch (e) { console.warn('恢复文件失败', f.id, e); }
                 }
             }
 
-            buildTreeItems(ROOT_ID, 0);
-        }
+            // ---------- 渲染文件夹树 ----------
+            function renderFolderTree() {
+                const container = document.getElementById('folderTreeContainer');
+                container.innerHTML = '';
+                function buildTreeItems(parentId, level = 0) {
+                    const children = getItemsByParent(parentId)
+                        .filter(item => item.type === 'folder')
+                        .sort((a, b) => a.name.localeCompare(b.name));
+                    for (const folder of children) {
+                        const itemDiv = document.createElement('div');
+                        itemDiv.className = `tree-item ${currentFolderId === folder.id ? 'active' : ''}`;
+                        itemDiv.style.paddingLeft = `${8 + level * 20}px`;
+                        itemDiv.dataset.folderId = folder.id;
+                        itemDiv.dataset.folderName = folder.name;
 
-        // ---------- 渲染右侧文件列表 ----------
-        function renderFileList() {
-            const container = document.getElementById('fileListContainer');
-            const currentFolderLabel = document.getElementById('currentFolderLabel');
-            const fileCountBadge = document.getElementById('fileCountBadge');
+                        const icon = document.createElement('i');
+                        icon.className = 'fas fa-folder';
+                        itemDiv.appendChild(icon);
 
-            const folderName = getFolderDisplayName(currentFolderId);
-            currentFolderLabel.innerHTML = `<i class="fas fa-folder-open"></i> ${escapeHtml(folderName)}`;
+                        const nameSpan = document.createElement('span');
+                        nameSpan.textContent = folder.name;
+                        itemDiv.appendChild(nameSpan);
 
-            const files = getItemsByParent(currentFolderId).filter(item => item.type === 'file');
-            const folders = getItemsByParent(currentFolderId).filter(item => item.type === 'folder');
+                        const actionsDiv = document.createElement('div');
+                        actionsDiv.className = 'folder-actions';
 
-            fileCountBadge.textContent = `${files.length} 个 PDF · ${folders.length} 个文件夹`;
+                        const renameIcon = document.createElement('i');
+                        renameIcon.className = 'fas fa-edit';
+                        renameIcon.title = '重命名文件夹';
+                        renameIcon.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            openRenameModal(folder.id, folder.name, 'folder');
+                        });
+                        actionsDiv.appendChild(renameIcon);
 
-            container.innerHTML = '';
+                        const deleteIcon = document.createElement('i');
+                        deleteIcon.className = 'fas fa-trash-alt';
+                        deleteIcon.title = '删除文件夹';
+                        deleteIcon.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            deleteFolder(folder.id);
+                        });
+                        actionsDiv.appendChild(deleteIcon);
 
-            if (files.length === 0 && folders.length === 0) {
-                const emptyDiv = document.createElement('div');
-                emptyDiv.className = 'empty-state';
-                emptyDiv.innerHTML = `<i class="fas fa-folder-open"></i><p>这个文件夹是空的</p><p style="font-size:0.9rem;">上传 PDF 或新建文件夹来开始</p>`;
-                container.appendChild(emptyDiv);
-                return;
+                        itemDiv.appendChild(actionsDiv);
+                        itemDiv.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            setCurrentFolder(folder.id);
+                        });
+
+                        container.appendChild(itemDiv);
+                        buildTreeItems(folder.id, level + 1);
+                    }
+                }
+                buildTreeItems(ROOT_ID, 0);
             }
 
-            // 文件夹行
-            folders.sort((a, b) => a.name.localeCompare(b.name)).forEach(folder => {
-                const div = document.createElement('div');
-                div.className = 'file-item';
-                div.style.background = '#eef4fa';
-                div.innerHTML = `
-                    <div class="file-icon" style="color: #2d6a9f;"><i class="fas fa-folder"></i></div>
-                    <div class="file-info">
-                        <div class="file-name">${escapeHtml(folder.name)}</div>
-                        <div class="file-meta">文件夹</div>
-                    </div>
-                    <div class="file-actions">
-                        <button class="action-btn" title="打开文件夹" data-folder-open="${folder.id}"><i class="fas fa-arrow-right"></i></button>
-                        <button class="action-btn rename-btn" title="重命名" data-rename-folder="${folder.id}" data-folder-name="${escapeHtml(folder.name)}"><i class="fas fa-pen"></i></button>
-                        <button class="action-btn delete-btn" title="删除文件夹" data-delete-folder="${folder.id}"><i class="fas fa-trash-alt"></i></button>
-                    </div>
-                `;
-                div.querySelector('[data-folder-open]')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    setCurrentFolder(folder.id);
-                });
-                div.querySelector('[data-rename-folder]')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    openRenameModal(folder.id, folder.name, 'folder');
-                });
-                div.querySelector('[data-delete-folder]')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    deleteFolder(folder.id);
-                });
-                container.appendChild(div);
-            });
+            // ---------- 渲染文件列表 ----------
+            function renderFileList() {
+                const container = document.getElementById('fileListContainer');
+                const currentFolderLabel = document.getElementById('currentFolderLabel');
+                const fileCountBadge = document.getElementById('fileCountBadge');
 
-            // 文件行 (PDF)
-            files.sort((a, b) => a.name.localeCompare(b.name)).forEach(file => {
-                const div = document.createElement('div');
-                div.className = 'file-item';
-                div.innerHTML = `
-                    <div class="file-icon" title="点击打开 PDF"><i class="fas fa-file-pdf"></i></div>
-                    <div class="file-info" title="点击打开 PDF">
-                        <div class="file-name">${escapeHtml(file.name)}</div>
-                        <div class="file-meta">
-                            <span><i class="fas fa-hdd"></i> ${file.size || '未知大小'}</span>
-                            <span><i class="fas fa-calendar-alt"></i> ${file.uploadDate || '未知日期'}</span>
-                        </div>
-                    </div>
-                    <div class="file-actions">
-                        <button class="action-btn" title="打开 PDF" data-open-file="${file.id}"><i class="fas fa-external-link-alt"></i></button>
-                        <button class="action-btn rename-btn" title="重命名" data-rename-file="${file.id}" data-file-name="${escapeHtml(file.name)}"><i class="fas fa-pen"></i></button>
-                        <button class="action-btn delete-btn" title="删除文件" data-delete-file="${file.id}"><i class="fas fa-trash-alt"></i></button>
-                    </div>
-                `;
+                const folderName = getFolderDisplayName(currentFolderId);
+                currentFolderLabel.innerHTML = `<i class="fas fa-folder-open"></i> ${escapeHtml(folderName)}`;
 
-                // 点击文件图标或文件名区域打开 PDF
-                div.querySelector('.file-icon')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    openPdf(file.id);
-                });
-                div.querySelector('.file-info')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    openPdf(file.id);
-                });
-                // 操作按钮：打开、重命名、删除
-                div.querySelector('[data-open-file]')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    openPdf(file.id);
-                });
-                div.querySelector('[data-rename-file]')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    openRenameModal(file.id, file.name, 'file');
-                });
-                div.querySelector('[data-delete-file]')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    deleteFile(file.id);
+                const files = getItemsByParent(currentFolderId).filter(item => item.type === 'file');
+                const folders = getItemsByParent(currentFolderId).filter(item => item.type === 'folder');
+                fileCountBadge.textContent = `${files.length} 个 PDF · ${folders.length} 个文件夹`;
+
+                container.innerHTML = '';
+
+                if (files.length === 0 && folders.length === 0) {
+                    const emptyDiv = document.createElement('div');
+                    emptyDiv.className = 'empty-state';
+                    emptyDiv.innerHTML = `<i class="fas fa-folder-open"></i><p>这个文件夹是空的</p><p style="font-size:0.9rem;">上传 PDF 或新建文件夹来开始</p>`;
+                    container.appendChild(emptyDiv);
+                    return;
+                }
+
+                folders.sort((a, b) => a.name.localeCompare(b.name)).forEach(folder => {
+                    const div = document.createElement('div');
+                    div.className = 'file-item';
+                    div.style.background = '#eef4fa';
+                    div.innerHTML = `
+                <div class="file-icon" style="color: #2d6a9f;"><i class="fas fa-folder"></i></div>
+                <div class="file-info">
+                    <div class="file-name">${escapeHtml(folder.name)}</div>
+                    <div class="file-meta">文件夹</div>
+                </div>
+                <div class="file-actions">
+                    <button class="action-btn" title="打开文件夹" data-folder-open="${folder.id}"><i class="fas fa-arrow-right"></i></button>
+                    <button class="action-btn rename-btn" title="重命名" data-rename-folder="${folder.id}" data-folder-name="${escapeHtml(folder.name)}"><i class="fas fa-pen"></i></button>
+                    <button class="action-btn delete-btn" title="删除文件夹" data-delete-folder="${folder.id}"><i class="fas fa-trash-alt"></i></button>
+                </div>
+            `;
+                    div.querySelector('[data-folder-open]')?.addEventListener('click', (e) => { e.stopPropagation(); setCurrentFolder(folder.id); });
+                    div.querySelector('[data-rename-folder]')?.addEventListener('click', (e) => { e.stopPropagation(); openRenameModal(folder.id, folder.name, 'folder'); });
+                    div.querySelector('[data-delete-folder]')?.addEventListener('click', (e) => { e.stopPropagation(); deleteFolder(folder.id); });
+                    container.appendChild(div);
                 });
 
-                container.appendChild(div);
-            });
-        }
-
-        // ---------- 打开 PDF ----------
-        function openPdf(fileId) {
-            const url = fileBlobUrls[fileId];
-            if (!url) {
-                alert('该文件尚未加载或已被移除，请重新上传。');
-                return;
+                files.sort((a, b) => a.name.localeCompare(b.name)).forEach(file => {
+                    const div = document.createElement('div');
+                    div.className = 'file-item';
+                    div.innerHTML = `
+                <div class="file-icon" title="点击打开 PDF"><i class="fas fa-file-pdf"></i></div>
+                <div class="file-info" title="点击打开 PDF">
+                    <div class="file-name">${escapeHtml(file.name)}</div>
+                    <div class="file-meta">
+                        <span><i class="fas fa-hdd"></i> ${file.size || '未知大小'}</span>
+                        <span><i class="fas fa-calendar-alt"></i> ${file.uploadDate || '未知日期'}</span>
+                    </div>
+                </div>
+                <div class="file-actions">
+                    <button class="action-btn" title="打开 PDF" data-open-file="${file.id}"><i class="fas fa-external-link-alt"></i></button>
+                    <button class="action-btn rename-btn" title="重命名" data-rename-file="${file.id}" data-file-name="${escapeHtml(file.name)}"><i class="fas fa-pen"></i></button>
+                    <button class="action-btn delete-btn" title="删除文件" data-delete-file="${file.id}"><i class="fas fa-trash-alt"></i></button>
+                </div>
+            `;
+                    div.querySelector('.file-icon')?.addEventListener('click', (e) => { e.stopPropagation(); openPdf(file.id); });
+                    div.querySelector('.file-info')?.addEventListener('click', (e) => { e.stopPropagation(); openPdf(file.id); });
+                    div.querySelector('[data-open-file]')?.addEventListener('click', (e) => { e.stopPropagation(); openPdf(file.id); });
+                    div.querySelector('[data-rename-file]')?.addEventListener('click', (e) => { e.stopPropagation(); openRenameModal(file.id, file.name, 'file'); });
+                    div.querySelector('[data-delete-file]')?.addEventListener('click', (e) => { e.stopPropagation(); deleteFile(file.id); });
+                    container.appendChild(div);
+                });
             }
-            // 在新标签页中打开 PDF
-            window.open(url, '_blank');
-        }
 
-        // ---------- 核心操作 ----------
-        function setCurrentFolder(folderId) {
-            if (folderId === ROOT_ID || getFolderById(folderId)) {
-                currentFolderId = folderId;
+            // ---------- 打开 PDF ----------
+            async function openPdf(fileId) {
+                let url = fileBlobUrls[fileId];
+                if (!url) {
+                    try {
+                        const blob = await getPdfFromDB(fileId);
+                        if (blob) { url = URL.createObjectURL(blob); fileBlobUrls[fileId] = url; }
+                    } catch (e) { console.warn('读取 PDF 失败', e); }
+                }
+                if (!url) { alert('该文件尚未加载或已被移除，请重新上传。'); return; }
+                window.open(url, '_blank');
+            }
+
+            // ---------- 操作 ----------
+            function setCurrentFolder(folderId) {
+                if (folderId === ROOT_ID || getFolderById(folderId)) {
+                    currentFolderId = folderId;
+                    renderFolderTree();
+                    renderFileList();
+                }
+            }
+
+            function createNewFolder() {
+                const newFolderName = prompt('请输入文件夹名称:', '新建文件夹');
+                if (newFolderName === null) return;
+                const trimmed = newFolderName.trim();
+                if (trimmed === '') { alert('文件夹名称不能为空'); return; }
+                const siblings = getItemsByParent(currentFolderId).filter(item => item.type === 'folder');
+                if (siblings.some(f => f.name === trimmed)) { alert('当前目录下已存在同名文件夹'); return; }
+                items.push({ id: generateId('folder'), name: trimmed, parentId: currentFolderId, type: 'folder' });
+                saveItems();
                 renderFolderTree();
                 renderFileList();
             }
-        }
 
-        function createNewFolder() {
-            const newFolderName = prompt('请输入文件夹名称:', '新建文件夹');
-            if (newFolderName === null) return;
-            const trimmed = newFolderName.trim();
-            if (trimmed === '') {
-                alert('文件夹名称不能为空');
-                return;
-            }
-            const siblings = getItemsByParent(currentFolderId).filter(item => item.type === 'folder');
-            if (siblings.some(f => f.name === trimmed)) {
-                alert('当前目录下已存在同名文件夹');
-                return;
-            }
+            async function deleteFolder(folderId) {
+                const folder = getFolderById(folderId);
+                if (!folder) return;
+                if (currentFolderId === folderId) currentFolderId = folder.parentId;
 
-            const newFolder = {
-                id: generateId('folder'),
-                name: trimmed,
-                parentId: currentFolderId,
-                type: 'folder',
-            };
-            items.push(newFolder);
-            renderFolderTree();
-            renderFileList();
-        }
-
-        function deleteFolder(folderId) {
-            const folder = getFolderById(folderId);
-            if (!folder) return;
-
-            if (currentFolderId === folderId) {
-                currentFolderId = folder.parentId;
-            }
-
-            function deleteRecursive(id) {
-                // 清理该文件夹下所有文件的 Blob URL
-                const children = items.filter(item => item.parentId === id);
-                for (const child of children) {
-                    if (child.type === 'file' && fileBlobUrls[child.id]) {
-                        URL.revokeObjectURL(fileBlobUrls[child.id]);
-                        delete fileBlobUrls[child.id];
+                async function deleteRecursive(id) {
+                    const children = items.filter(item => item.parentId === id);
+                    for (const child of children) {
+                        if (child.type === 'file') {
+                            if (fileBlobUrls[child.id]) { URL.revokeObjectURL(fileBlobUrls[child.id]); delete fileBlobUrls[child.id]; }
+                            try { await deletePdfFromDB(child.id); } catch (e) { console.warn(e); }
+                        } else if (child.type === 'folder') {
+                            await deleteRecursive(child.id);
+                        }
                     }
-                    if (child.type === 'folder') {
-                        deleteRecursive(child.id);
-                    }
+                    items = items.filter(item => item.id !== id);
                 }
-                items = items.filter(item => item.id !== id);
-            }
-            deleteRecursive(folderId);
-
-            if (currentFolderId !== ROOT_ID && !getFolderById(currentFolderId)) {
-                currentFolderId = ROOT_ID;
-            }
-
-            renderFolderTree();
-            renderFileList();
-        }
-
-        function deleteFile(fileId) {
-            const file = items.find(item => item.id === fileId && item.type === 'file');
-            if (!file) return;
-            if (!confirm(`确定要删除文件 “${file.name}” 吗？`)) return;
-
-            // 释放 Blob URL
-            if (fileBlobUrls[fileId]) {
-                URL.revokeObjectURL(fileBlobUrls[fileId]);
-                delete fileBlobUrls[fileId];
+                await deleteRecursive(folderId);
+                if (currentFolderId !== ROOT_ID && !getFolderById(currentFolderId)) currentFolderId = ROOT_ID;
+                saveItems();
+                renderFolderTree();
+                renderFileList();
             }
 
-            items = items.filter(item => item.id !== fileId);
-            renderFileList();
-        }
-
-        // ---------- 重命名 ----------
-        let renameTarget = null;
-
-        function openRenameModal(id, oldName, type) {
-            renameTarget = { id, type, oldName };
-            const modal = document.getElementById('renameModalOverlay');
-            const input = document.getElementById('renameInput');
-            input.value = oldName;
-            modal.classList.add('active');
-            input.focus();
-            input.select();
-        }
-
-        function closeRenameModal() {
-            document.getElementById('renameModalOverlay').classList.remove('active');
-            renameTarget = null;
-        }
-
-        function confirmRename() {
-            if (!renameTarget) return;
-            const newName = document.getElementById('renameInput').value.trim();
-            if (newName === '') {
-                alert('名称不能为空');
-                return;
+            async function deleteFile(fileId) {
+                const file = items.find(item => item.id === fileId && item.type === 'file');
+                if (!file) return;
+                if (!confirm(`确定要删除文件 “${file.name}” 吗？`)) return;
+                if (fileBlobUrls[fileId]) { URL.revokeObjectURL(fileBlobUrls[fileId]); delete fileBlobUrls[fileId]; }
+                try { await deletePdfFromDB(fileId); } catch (e) { console.warn(e); }
+                items = items.filter(item => item.id !== fileId);
+                saveItems();
+                renderFileList();
             }
 
-            const { id, type } = renameTarget;
-            const targetItem = items.find(item => item.id === id);
-            if (!targetItem) {
+            // ---------- 重命名 ----------
+            let renameTarget = null;
+            function openRenameModal(id, oldName, type) {
+                renameTarget = { id, type, oldName };
+                const modal = document.getElementById('renameModalOverlay');
+                const input = document.getElementById('renameInput');
+                input.value = oldName;
+                modal.classList.add('active');
+                input.focus();
+                input.select();
+            }
+            function closeRenameModal() {
+                document.getElementById('renameModalOverlay').classList.remove('active');
+                renameTarget = null;
+            }
+            function confirmRename() {
+                if (!renameTarget) return;
+                const newName = document.getElementById('renameInput').value.trim();
+                if (newName === '') { alert('名称不能为空'); return; }
+                const { id, type } = renameTarget;
+                const targetItem = items.find(item => item.id === id);
+                if (!targetItem) { closeRenameModal(); return; }
+                const siblings = items.filter(item => item.parentId === targetItem.parentId && item.type === targetItem.type && item.id !== id);
+                if (siblings.some(s => s.name === newName)) { alert(`已存在同名${type === 'folder' ? '文件夹' : '文件'}`); return; }
+                targetItem.name = newName;
                 closeRenameModal();
-                return;
-            }
-            const siblings = items.filter(item => item.parentId === targetItem.parentId && item.type === targetItem.type && item.id !== id);
-            if (siblings.some(s => s.name === newName)) {
-                alert(`已存在同名${type === 'folder' ? '文件夹' : '文件'}`);
-                return;
+                saveItems();
+                renderFolderTree();
+                renderFileList();
             }
 
-            targetItem.name = newName;
-            closeRenameModal();
-            renderFolderTree();
-            renderFileList();
-        }
+            // ---------- PDF 上传 ----------
+            async function handleFileUpload(files) {
+                if (!files || files.length === 0) return;
+                const fileArray = Array.from(files);
+                const pdfFiles = fileArray.filter(file => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'));
+                if (pdfFiles.length === 0) { alert('请选择 PDF 文件'); return; }
 
-        // ---------- PDF 上传 ----------
-        function handleFileUpload(files) {
-            if (!files || files.length === 0) return;
-
-            const fileArray = Array.from(files);
-            const pdfFiles = fileArray.filter(file => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'));
-
-            if (pdfFiles.length === 0) {
-                alert('请选择 PDF 文件');
-                return;
-            }
-
-            for (const file of pdfFiles) {
-                // 处理重名
-                const siblings = getItemsByParent(currentFolderId).filter(item => item.type === 'file');
-                let finalName = file.name;
-                if (siblings.some(f => f.name === finalName)) {
-                    const baseName = file.name.replace(/\.pdf$/i, '');
-                    let counter = 1;
-                    while (siblings.some(f => f.name === `${baseName} (${counter}).pdf`)) {
-                        counter++;
+                for (const file of pdfFiles) {
+                    const siblings = getItemsByParent(currentFolderId).filter(item => item.type === 'file');
+                    let finalName = file.name;
+                    if (siblings.some(f => f.name === finalName)) {
+                        const baseName = file.name.replace(/\.pdf$/i, '');
+                        let counter = 1;
+                        while (siblings.some(f => f.name === `${baseName} (${counter}).pdf`)) counter++;
+                        finalName = `${baseName} (${counter}).pdf`;
                     }
-                    finalName = `${baseName} (${counter}).pdf`;
+                    const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+                    const today = new Date().toISOString().slice(0, 10);
+                    const fileId = generateId('file');
+
+                    try { await savePdfToDB(fileId, file); }
+                    catch (e) { alert(`保存文件 “${finalName}” 失败，可能存储空间不足。`); console.error(e); continue; }
+
+                    fileBlobUrls[fileId] = URL.createObjectURL(file);
+                    items.push({ id: fileId, name: finalName, parentId: currentFolderId, type: 'file', size: `${sizeMB} MB`, uploadDate: today });
                 }
-
-                const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-                const today = new Date().toISOString().slice(0, 10);
-                const fileId = generateId('file');
-
-                // 创建 Blob URL 并存储，以便后续打开
-                const blobUrl = URL.createObjectURL(file);
-                fileBlobUrls[fileId] = blobUrl;
-
-                const newFile = {
-                    id: fileId,
-                    name: finalName,
-                    parentId: currentFolderId,
-                    type: 'file',
-                    size: `${sizeMB} MB`,
-                    uploadDate: today,
-                };
-                items.push(newFile);
+                saveItems();
+                document.getElementById('fileInput').value = '';
+                renderFileList();
             }
 
-            document.getElementById('fileInput').value = '';
-            renderFileList();
-        }
+            // ---------- 初始化 ----------
+            async function init() {
+                items = loadItems();
+                await restoreBlobUrls();
+                renderFolderTree();
+                renderFileList();
 
-        // ---------- 初始化 ----------
-        function init() {
-            // 初始为空，不预置任何文件
-            renderFolderTree();
-            renderFileList();
+                document.getElementById('newFolderBtn').addEventListener('click', createNewFolder);
+                document.getElementById('uploadPdfBtn').addEventListener('click', () => document.getElementById('fileInput').click());
+                document.getElementById('fileInput').addEventListener('change', (e) => handleFileUpload(e.target.files));
+                document.getElementById('collapseAllBtn').addEventListener('click', () => setCurrentFolder(ROOT_ID));
+                document.getElementById('cancelRenameBtn').addEventListener('click', closeRenameModal);
+                document.getElementById('confirmRenameBtn').addEventListener('click', confirmRename);
+                document.getElementById('renameInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') confirmRename(); });
+                document.getElementById('renameModalOverlay').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeRenameModal(); });
+                window.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && document.getElementById('renameModalOverlay').classList.contains('active')) closeRenameModal();
+                });
+            }
 
-            document.getElementById('newFolderBtn').addEventListener('click', createNewFolder);
-            document.getElementById('uploadPdfBtn').addEventListener('click', () => {
-                document.getElementById('fileInput').click();
-            });
-            document.getElementById('fileInput').addEventListener('change', (e) => {
-                handleFileUpload(e.target.files);
-            });
-            document.getElementById('collapseAllBtn').addEventListener('click', () => {
-                setCurrentFolder(ROOT_ID);
-            });
-
-            document.getElementById('cancelRenameBtn').addEventListener('click', closeRenameModal);
-            document.getElementById('confirmRenameBtn').addEventListener('click', confirmRename);
-            document.getElementById('renameInput').addEventListener('keypress', (e) => {
-                if (e.key === 'Enter') confirmRename();
-            });
-            document.getElementById('renameModalOverlay').addEventListener('click', (e) => {
-                if (e.target === e.currentTarget) closeRenameModal();
-            });
-            window.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' && document.getElementById('renameModalOverlay').classList.contains('active')) {
-                    closeRenameModal();
-                }
-            });
-        }
-
-        init();
-    })();
-</script>
+            init();
+        })();
+    </script>
 </body>
+
 </html>
