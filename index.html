@@ -1536,6 +1536,50 @@
                 renderPdfPage();
             }
 
+            async function fetchPdfBytes(url, onProgress) {
+                const controller = new AbortController();
+                let idleTimer = setTimeout(() => controller.abort(), 45000);
+                const resetIdle = () => {
+                    clearTimeout(idleTimer);
+                    idleTimer = setTimeout(() => controller.abort(), 45000);
+                };
+                try {
+                    const res = await fetch(url, { signal: controller.signal });
+                    if (!res.ok) throw new Error(`PDF 下载失败 (${res.status})`);
+                    const total = Number(res.headers.get('Content-Length')) || 0;
+                    if (!res.body || typeof res.body.getReader !== 'function') {
+                        const buffer = await res.arrayBuffer();
+                        resetIdle();
+                        return new Uint8Array(buffer);
+                    }
+                    const reader = res.body.getReader();
+                    const chunks = [];
+                    let received = 0;
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        resetIdle();
+                        chunks.push(value);
+                        received += value.length;
+                        if (onProgress) onProgress(received, total);
+                    }
+                    const bytes = new Uint8Array(received);
+                    let offset = 0;
+                    for (const chunk of chunks) {
+                        bytes.set(chunk, offset);
+                        offset += chunk.length;
+                    }
+                    return bytes;
+                } catch (e) {
+                    if (e && (e.name === 'AbortError' || /aborted/i.test(String(e.message)))) {
+                        throw new Error('下载超时，请检查网络后重试');
+                    }
+                    throw e;
+                } finally {
+                    clearTimeout(idleTimer);
+                }
+            }
+
             async function openPdfViewer(file) {
                 const overlay = document.getElementById('pdfViewerOverlay');
                 // PDF.js 在 Worker 里发请求，相对路径会被解析到 Worker 地址而失败，这里统一用绝对地址
@@ -1571,7 +1615,26 @@
                 document.body.style.overflow = 'hidden';
 
                 try {
-                    const loadingTask = window.pdfjsLib.getDocument({ url });
+                    let lastShown = -1;
+                    const bytes = await fetchPdfBytes(url, (received, total) => {
+                        if (loadSeq !== pdfLoadSeq) return;
+                        if (total > 0) {
+                            const pct = Math.min(100, Math.round((received / total) * 100));
+                            if (pct !== lastShown) {
+                                lastShown = pct;
+                                setPdfMessage(`正在下载 PDF… ${pct}%`, 'fas fa-spinner fa-spin');
+                            }
+                        } else {
+                            const mb = Math.floor((received / 1048576) * 2) / 2;
+                            if (mb !== lastShown) {
+                                lastShown = mb;
+                                setPdfMessage(`正在下载 PDF… ${mb.toFixed(1)} MB`, 'fas fa-spinner fa-spin');
+                            }
+                        }
+                    });
+                    if (loadSeq !== pdfLoadSeq) return;
+                    setPdfMessage('正在解析 PDF…', 'fas fa-spinner fa-spin');
+                    const loadingTask = window.pdfjsLib.getDocument({ data: bytes });
                     const doc = await loadingTask.promise;
                     if (loadSeq !== pdfLoadSeq) {
                         try { doc.destroy(); } catch (e) { /* ignore */ }
@@ -1583,7 +1646,8 @@
                 } catch (e) {
                     if (loadSeq !== pdfLoadSeq) return;
                     console.warn('PDF 加载失败', e);
-                    setPdfMessage('PDF 加载失败，请检查网络或点击上方“下载”按钮保存后查看', 'fas fa-exclamation-triangle');
+                    const reason = e && e.message ? `：${e.message}` : '';
+                    setPdfMessage(`PDF 加载失败${reason}，请点击上方“下载”按钮保存后查看`, 'fas fa-exclamation-triangle');
                     showToast('PDF 加载失败，可点击“下载”保存后查看', 4000);
                 }
             }
