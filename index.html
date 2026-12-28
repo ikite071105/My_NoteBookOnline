@@ -992,7 +992,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="vendor/pdfjs/pdf.min.js"></script>
     <script>
         (function () {
             const ROOT_ID = 'root';
@@ -1030,7 +1030,7 @@
             let pdfResizeTimer = null;
 
             if (window.pdfjsLib) {
-                window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.js', window.location.href).href;
             }
 
             // ---------- 工具函数 ----------
@@ -1444,11 +1444,17 @@
                 link.remove();
             }
 
+            function shouldOpenPdfDirectly() {
+                // 电脑端（鼠标/精细指针）直接用浏览器新标签打开，体验更好；
+                // 手机/平板等触屏设备用页内 PDF.js 查看器，避免跳转下载。
+                return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+            }
+
             function openPdf(fileId) {
                 const file = items.find(item => item.id === fileId && item.type === 'file');
                 if (!file) { showToast('文件不存在，请刷新页面'); return; }
-                if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
-                    // PDF.js 未加载成功时退回浏览器原生打开方式
+                if (shouldOpenPdfDirectly() || !window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
+                    // 电脑端，或 PDF.js 未加载成功时，退回浏览器原生打开方式
                     openPdfExternal(file);
                     return;
                 }
@@ -1532,7 +1538,8 @@
 
             async function openPdfViewer(file) {
                 const overlay = document.getElementById('pdfViewerOverlay');
-                const url = getPdfUrl(file);
+                // PDF.js 在 Worker 里发请求，相对路径会被解析到 Worker 地址而失败，这里统一用绝对地址
+                const url = new URL(getPdfUrl(file), window.location.href).href;
                 const loadSeq = ++pdfLoadSeq;
 
                 pdfRenderSeq++;
