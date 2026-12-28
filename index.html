@@ -1802,7 +1802,7 @@
                 setBusy(false);
                 renderFolderTree();
                 renderFileList();
-                if (successCount > 0) showToast(`已上传 ${successCount} 个 PDF，手机端稍等 1-2 分钟刷新即可看到`, 4500);
+                if (successCount > 0) showToast(`已上传 ${successCount} 个 PDF；GitHub Pages 部署约需 1-2 分钟，部署完成前打开会提示 404，请稍后刷新再点`, 6000);
                 if (failCount > 0) showToast(`${failCount} 个文件上传失败，请检查 Token 权限或文件大小`, 5000);
             }
 
